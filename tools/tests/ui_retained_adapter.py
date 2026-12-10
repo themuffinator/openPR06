@@ -238,6 +238,9 @@ bool HasImageCoordinates(const Node& node) {
     return node.properties.contains("image-offset-x") || node.properties.contains("image-offset-y") ||
         node.properties.contains("image-scale-x") || node.properties.contains("image-scale-y");
 }
+bool ImageCoordinatesRepeat(const Node& node) {
+    return node.properties.contains("image-offset-x") || node.properties.contains("image-offset-y");
+}
 // This ordinary-input fixture has no native owner/provider. Abort if a native
 // endpoint is unexpectedly reached; ui_managed_native_owner compiles the real
 // Runtime/Interaction settlement path including allocation-free publication.
@@ -735,7 +738,7 @@ bool RetainedUI_PromptSwapped() { return promptSwappedValue; }
 bool promptTouchValue=false;
 bool RetainedUI_PromptTouch() { return promptTouchValue; }
 static std::vector<std::string> precachedImages;
-void RetainedUI_PrecacheImage(const std::string& source,bool) { precachedImages.push_back(source); }
+void RetainedUI_PrecacheImage(const std::string& source,bool,bool) { precachedImages.push_back(source); }
 bool RetainedUI_DrawViewRoot(retainedUIView_t* view,const openq4::ui::Viewport&) {
     ++view->runtime.frames; view->runtime.pointerTransport.push_back("frame"); return !rejectDraw;
 }

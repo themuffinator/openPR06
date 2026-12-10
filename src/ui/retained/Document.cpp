@@ -43,7 +43,7 @@ bool ValidProperty(const std::string& name, const Value& value) {
 		static const std::unordered_map<std::string,std::unordered_set<std::string,StringViewHash,StringViewEqual>,StringViewHash,StringViewEqual> keywords = {
 			{"position",{"absolute","relative"}}, {"display",{"block","inline","inline-block","flex","none"}},
 			{"pointer-events",{"auto","none"}},
-			{"image-fit",{"fill","contain","cover","scale-none","scale-down"}}, {"image-blend",{"normal","additive"}},
+			{"image-fit",{"fill","contain","cover","scale-none","scale-down"}}, {"image-blend",{"normal","additive","glow"}},
 			{"image-align-x",{"left","center","right"}}, {"image-align-y",{"top","center","bottom"}},
 			{"overflow",{"visible","hidden","auto","scroll"}}, {"text-align",{"left","center","right"}},
 			{"white-space",{"normal","pre","nowrap","pre-wrap","pre-line"}},
@@ -75,7 +75,7 @@ bool ValidProperty(const std::string& name, const Value& value) {
 		else if (name == "backdrop-glitch-phase") valid = value.type == ValueType::Number && value.data[0] >= 0 && value.data[0] <= 65536;
 		else if (name == "flex-grow" || name == "flex-shrink") valid = value.type == ValueType::Number && value.data[0] >= 0;
 		else if (name == "image-offset-x" || name == "image-offset-y") valid = value.type == ValueType::Number;
-		else if (name == "image-scale-x" || name == "image-scale-y") valid = value.type == ValueType::Number && value.data[0] > 0;
+		else if (name == "image-scale-x" || name == "image-scale-y") valid = value.type == ValueType::Number && value.data[0] != 0; // Negative mirrors.
 		else if (name == "font-family") valid = value.type == ValueType::Font;
 		else if (name == "text") valid = value.type == ValueType::Text;
 		else if (name == "transform") valid = value.type == ValueType::Transform;
@@ -1626,8 +1626,8 @@ private:
 				auto property = Typed(*member,propertyPath);
 				Property(name,property,*member,propertyPath);
 				Require(name != "text" || result.type == "text",*member,propertyPath,"Text content requires a text node");
-				// Pictorial content is the specification's bitmap exception: levelshots,
-				// backdrops and previews. Furniture stays vector art on other nodes.
+				// Pictures (levelshots, backdrops, previews) and the stock menu
+				// furniture draw through image nodes; vector art uses other nodes.
 				Require(!name.starts_with("image") || result.type == "image",*member,propertyPath,"Image properties require an image node");
 				if (const auto* leaves = ShorthandLeaves(name)) for (const auto& leaf : *leaves) result.properties[leaf] = property;
 				else sides.emplace_back(MemberName(member),std::move(property));
@@ -2206,6 +2206,24 @@ bool HasImageCoordinates(const Node& node) {
 	return node.type=="model" || node.properties.contains("image-offset-x") || node.properties.contains("image-offset-y") ||
 		node.properties.contains("image-scale-x") || node.properties.contains("image-scale-y");
 }
+bool ImageCoordinatesRepeat(double offsetX, double offsetY, double scaleX, double scaleY) {
+	const auto outside=[](double offset, double scale) {
+		const double start=.5+offset-.5*scale, end=start+scale;
+		return std::min(start,end)<0 || std::max(start,end)>1;
+	};
+	return outside(offsetX,scaleX) || outside(offsetY,scaleY);
+}
+bool ImageCoordinatesRepeat(const Node& node) {
+	// An authored offset is a scroll, which repeats as it moves.
+	if (!HasImageCoordinates(node)) return false;
+	if (node.properties.contains("image-offset-x") || node.properties.contains("image-offset-y")) return true;
+	const auto coordinate=[&](const char* name, double fallback) {
+		const auto found=node.properties.find(name);
+		return found!=node.properties.end() && found->second.type==ValueType::Number ? found->second.data[0] : fallback;
+	};
+	return ImageCoordinatesRepeat(coordinate("image-offset-x",0),coordinate("image-offset-y",0),
+		coordinate("image-scale-x",1),coordinate("image-scale-y",1));
+}
 std::string ImageDecorator(const Node& node, const std::string& source) {
 	if (source.empty() || !ValidImageSource(source)) return "none";
 	auto keyword = [&](const char* name, const char* fallback) {
@@ -2213,8 +2231,10 @@ std::string ImageDecorator(const Node& node, const std::string& source) {
 		return found != node.properties.end() ? found->second.text : std::string(fallback);
 	};
 	// material: names resolve from the VFS root, never relative to the document.
-	// Additive pictures (the stock wordmark's light) use the host's additive material.
-	const std::string prefix = keyword("image-blend","normal") == "additive" ? "material:q4-add/" : "material:";
+	// Additive pictures (the stock wordmark's light) use the host's additive
+	// material, glowing ones its alpha-weighted additive material.
+	const std::string blend = keyword("image-blend","normal");
+	const std::string prefix = blend == "additive" ? "material:q4-add/" : blend == "glow" ? "material:q4-glow/" : "material:";
 	return "image("+prefix+source+" none "+keyword("image-fit","fill")+" "+
 		keyword("image-align-x","center")+" "+keyword("image-align-y","center")+")";
 }

@@ -514,13 +514,19 @@ The frame (`superWindowDef`) draws:
    rectangle by its `margins` (left, right, top, bottom: 25, 25, 1 or 7, 0).
    The body therefore stops 25 u inside each end and the claws stand clear of
    it.
-2. Four copies of `window_cornerUL`, 38x32 u, mirrored into each corner. Each
+2. Four copies of `window_cornerUL`, 38x32 u, mirrored into each corner and
+   drawn opaque, whatever the `matcolor` alpha: retail PREY's home bottom bar
+   shows solid claws that hide the scene and the arc's foot behind them. Each
    is a hook-shaped bracket: a pale rim about 2 u wide around a slate body,
    with a dark oval socket (34x44 texels of the 128x128 art, so about
    10x11 u) in its lower half. Its beak runs along the outer edge and joins
    the edge rail; its foot curls toward the inside.
 3. Top and bottom edges of `window_top` stretched between the corners, 4 u
-   tall, of which the top 1.5 u is opaque `prey.rail`.
+   tall, of which the top 1.5 u is opaque `prey.rail`. They are opaque too.
+   The corner's rail is 1.75 u deep where it meets the edge, so at the stock
+   sizes the two rails differ by a pixel at each joint. The retained frames
+   draw the edge 4.57 u deep (32 x 7/49), which gives its rail the corner's
+   depth.
 4. No side edges.
 
 When a frame is no taller than its corner height, only the lower pair of
@@ -1887,8 +1893,9 @@ Any future vector or retained-UI replacement of the Prey front end must:
 1. Keep the portal: the rim on the leading edge, the tear through the frozen
    frame when the menu opens in game, and the view of the Sphere over Earth.
 2. Keep steel glass: translucent graded plates, pale rails, cool text, claw
-   corners. Reconstruct the furniture as vectors from Appendix B; do not put a
-   low-resolution bitmap in a vector box.
+   corners. Draw the furniture from the stock menu textures, traced at four
+   times the retail size, composed as the stock windows compose them
+   (section 6); draw vectors only where the stock has no texture.
 3. Keep the growth from the bar and the hiding of the wordmark under full
    pages.
 4. Keep the two faces in their roles, Title Case and centred labels.
@@ -1988,22 +1995,46 @@ the entrance, when `Main_Menu` shows.
 
 #### Construction
 
-Everything is vector geometry in the tokens of section 4; the only bitmaps are
-Tommy's three New Game portraits, which are pictures, not furniture.
+The furniture is the stock menu art, placed at the stock rects and composed
+as `src/ui/Window.cpp` composes them. `pak1` ships traces of 39 of its
+textures at four times the retail size under `guis/assets/retained/`, at each
+stock texture's path below it, and the retained menus draw those; the stock
+GUIs keep the retail art. The others (`tabedge`, `tabstrip` and their active
+forms, `scrollbarv`, `scrollbar_thumb`, the lock icon) are drawn as the stock
+draws them. A 3-slice draws its
+start piece, stretches its middle and mirrors the start piece for a missing
+end (`DrawRetailSegments`); a frame mirrors one corner into four and
+stretches its strips between them (`DrawRetailSuperWindowFrame`). A mirrored
+piece runs its texture coordinates backwards over the same quad
+(`image-scale-x` or `image-scale-y` of -1), so it meets its neighbour on the
+same pixel. The traces keep one colour at every alpha, as the stock art
+does, and where the stock pieces disagree they agree: `tabhstrip` is filled
+at the alpha of `tabtop` and `tabbottom` (0.40, where the stock strip has
+0.46), so an idle side tab is one surface, and the corners of the setting
+rows and buttons carry their strip's rims to the joint. Vectors remain only
+where the stock has no texture: focus
+outlines, the choice and tile lists, pager arrows and dots, the two-way
+switch, prompts and their key glyphs, list selection bands, field wells and
+separators. The other bitmaps are pictures, not furniture: Tommy's three New
+Game portraits, the save previews and the map shots.
 
 - **Canvas.** 720 dp spans the view's height; the stock 4:3 canvas is the
   central 960 dp (1 u = 1.5 dp), so the navigation stays in the leading half
   of the 4:3 canvas and the frames on the central axis at every aspect
   (section 3). Checked at 4:3, 16:9 and 21:9.
-- **Arc and bars.** The Atlas's arc path, with its shaded edge, highlight and
-  25 rivets, and six hook bars at the stock steps (section 6). An entry's
-  target is its whole 27 u pitch (section 3).
-- **Frames.** The claw corner is the Atlas's silhouette with its socket and a
-  rim cut to the body by a mask; a frame is four mirrored corners, the 1.5 u
-  rails between them and a black body inset 25 u at each end. The home bottom
-  bar draws the lower pair only.
-- **Buttons.** The 3-slice outline with the graded plate at rest and the even
-  rollover plate when lit.
+- **Arc and bars.** `curve_ig` at 50,102,150,362 and the six item bars at the
+  stock steps (section 6): `bar` for the first four rows, `bar2` and `bar3`
+  for the last two, and `bar4` for the first row in a game. A bar rests at
+  0.6 and lights to full, as the stock bars' matcolor does. An entry's target
+  is its whole 27 u pitch (section 3).
+- **Frames.** `window_cornerUL` mirrored into the four 38x32 u corners,
+  `window_top` as the 4 u rails between them, and a black body inset 25 u at
+  each end, all at the frame's matcolor. The home bottom bar draws the lower
+  pair only.
+- **Buttons.** The `button/corner`, `strip` and `invcorner` 3-slice at rest
+  and its `rollover_` forms when lit. Title bars, header bars, setting rows,
+  tabs, picture frames, the check box, the slider and the scroll bar caps
+  use their stock textures the same way.
 - **Type.** The display face for navigation, titles and bottom bars, the body
   face for buttons and prompts, at the stock `textscale` values. The retained
   interface draws the traced faces 6% smaller than the stock atlases at the
@@ -2015,14 +2046,31 @@ Tommy's three New Game portraits, which are pictures, not furniture.
   a stock window the centre of the capitals lies 0.84 em (display) or 0.76 em
   (body) below the window's top plus `textaligny`; in a retained line it lies
   0.21 em (display) or 0.05 em (body) below the line's centre. These figures
-  were measured from stock and retained captures at 1280x720.
+  were measured from stock and retained captures at 1280x720. The traced
+  display face's capitals stand taller than the atlas's (0.46 em to 0.35), so
+  with their centres matched its baseline fell 0.11 em below the stock's and
+  set each navigation label on its hook's underline, where retail PREY
+  leaves about 2 u. The generator lifts display lines by that much
+  (`BASELINE_LIFT`), which puts their baseline on the stock's. The bottom
+  bars' actions are drawn at textscale 0.30, smaller than the stock buttons'
+  0.36 (Options) and 0.4 (the other pages and small frames), to leave the
+  prompts room. Stock text hangs from its window's top, so the generator
+  places each of them from the stock button's scale: its baseline lies where
+  the stock button draws its own, half the atlas's capitals below their
+  centre. The loading screen keeps its own placement.
 
 #### Interaction, motion and sound
 
-- Hover and focus follow section 7. Focus is the hover treatment plus the
-  rim at full `prey.rail`: the hook bar redrawn in it for a navigation entry,
-  the outline for a button, a hairline under a bottom-bar action. While the
-  pointer leads, only the entry under it is lit.
+- Hover and focus follow section 7. Focus, which the stock never shows, is
+  the hover treatment with a copy of the texture added over it at half
+  strength, so the traced rim lights along the stock silhouette: the bar for
+  a navigation entry, the rollover plate for a button, the plate for a
+  setting row or tab. The copy glows (`image-blend: glow`): its light is
+  weighted by the texture's alpha, so a plate's faded end lights as faintly
+  as it shows. A check box takes an outline in `prey.rail`, and a
+  bottom-bar action a hairline under it, which the pointer draws as well
+  on the home bar's Updates, Credits and Mods.
+  While the pointer leads, only the entry under it is lit.
 - The arrow keys and a controller step down the arc and wrap through the
   bottom bar; in a frame they step between its buttons and its bottom action.
   Back closes a frame, resumes the game from the pause and opens Exit from
@@ -2058,7 +2106,9 @@ Tommy's three New Game portraits, which are pictures, not furniture.
 Every retained menu names the keys it answers along its foot (principle 5
 of section 12.3), as the Options page did first. A prompt is the glyph of
 the device in use and a verb in the display face at 0.27 in
-`prey.text.bottom`; nothing adds a hue.
+`prey.text.bottom`, over the engine's drop shadow as the bar's actions have
+it; nothing adds a hue. On a bottom title bar the verb's baseline is its
+actions', the stock buttons' at textscale 0.4 (0.36 on the Options page).
 
 - **Device.** The engine publishes the device to each document that declares
   it (`UserInterfaceRetained.cpp` `PublishPromptGlyphs`), in the frame it
@@ -2090,7 +2140,9 @@ the device in use and a verb in the display face at 0.27 in
   claw and as wide as its prompts. It hides with the bar when a frame grows.
 - **Frames and pages.** A frame's or full page's bottom title bar sets Back's
   glyph before Return to Main Menu, which is Back's verb and target, and the
-  page's other prompts at its trailing end. Return to Main Menu is drawn at
+  page's other prompts at its trailing end. In a small frame Back's glyph
+  stands 8 u in from the bar's left end, as Select ends 8 u in from its
+  right. Return to Main Menu is drawn at
   the Options page's 0.30 wherever prompts share its bar. New Game, Mods,
   Exit and Quit Game carry Select; Save Game and MultiPrey carry Accept; Load
   Game carries Accept and, for a controller while a save is chosen, the west
@@ -2193,7 +2245,8 @@ their bonus panel are not carried over.
 #### Options
 
 A full page on the Options page's 0.50 body, with the stock tab furniture
-(section 6) as vectors: four top tabs at 125,35 (110x20 u each, 440 u in all,
+(section 6) in its own textures (`tabedge` and `tabstrip`, `tabtop`,
+`tabhstrip` and `tabbottom`, lit by their `active` forms): four top tabs at 125,35 (110x20 u each, 440 u in all,
 short of the page's end so the next-tab key fits after them), the 570x370 u
 tab page at 25,55 with its wash, its shading from the top and from the
 leading edge of the inner page, and its `prey.separator` outline, and a 100 u
@@ -2716,9 +2769,6 @@ coordinates, so the retained document is the stock screen redrawn.
 - The multiplayer scoreboard, spectate and chat overlays, which are HUD
   (section 10) rather than menus, and the HUD itself. The scoreboard's
   layouts for openPR06's 32 players are stock windows (section 10.6).
-- The hook bars and the arc are the Atlas's reconstructions and are lighter
-  than the stock art: the stock hook is about 15 u wide where the vector one
-  is 11 u, and the stock arc carries a socket where each bar joins it.
 
 ### 12.6 The initializing screen
 

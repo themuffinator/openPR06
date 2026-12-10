@@ -182,7 +182,9 @@ An `image` node names a relative installed VFS image in its explicit `image`
 property. The default fit is `fill`; ordinary pictures also support `contain`,
 `cover`, `scale-none` and `scale-down`. `image-color` tints the picture and
 `image-blend: additive` adds premultiplied light without opaque rectangle
-coverage. Approved HUD bitmap exceptions reference installed art; no retail
+coverage. `image-blend: glow` adds a translucent picture's colour weighted by
+its alpha, as much light as the picture covers, and leaves the target's alpha
+unchanged. Approved HUD bitmap exceptions reference installed art; no retail
 image is copied into the repository.
 
 ### Model scenes
@@ -294,9 +296,16 @@ No requirement, migration resource or final gate is accepted.
 
 Declaring any of `image-offset-x`, `image-offset-y`, `image-scale-x` or
 `image-scale-y` enables repeating normalized UVs on a stationary image quad.
-Offsets are numbers, defaulting to zero; scales are positive numbers,
+Offsets are numbers, defaulting to zero; scales are non-zero numbers,
 defaulting to one. For each axis, UVs span `0.5 + offset - scale/2` through
-`0.5 + offset + scale/2`. These images require `fill` sizing. UV properties
+`0.5 + offset + scale/2`, so a scale of -1 mirrors the image across that axis
+on the same quad, as a stock `DrawMaterial` with a negative width or height
+does. An image whose UVs stay inside the texture, such as a mirror, samples
+it clamped, so its edges do not pick up the opposite edge; one with an offset,
+or whose UVs leave the texture, samples it repeating. These images require
+`fill` sizing. Every image quad covers its box as RmlUi snaps a background to
+the pixel grid, from its rounded offset to its rounded far edge, so images
+laid edge to edge meet on one pixel at every scale. UV properties
 can bind and animate with explicit base values, without invalidating layout.
 This reproduces the legacy instrument material's scroll and centred scaling.
 

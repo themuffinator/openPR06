@@ -3126,6 +3126,11 @@ ID_INLINE bool R_GetParticleGeometryCounts( int totalParticles, int quadsPerPart
 
 void R_DeformDrawSurf( drawSurf_t *drawSurf );
 
+// Prey's per-entity model deforms (SHADERPARM_ANY_DEFORM), run as a model is instantiated
+int R_PreyEntityDeformType( const renderEntity_t *ent );
+bool R_PreyDeformPortalApplies( const renderEntity_t *ent, const idMaterial *shader );
+void R_PreyDeformPortal( const viewDef_t *view, const renderEntity_t *ent, srfTriangles_t *tri );
+
 /*
 =============================================================
 

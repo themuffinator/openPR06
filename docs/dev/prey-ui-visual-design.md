@@ -1274,14 +1274,29 @@ cursor (`guis/assets/guicursor_*.tga`). Roadhouse cabinets ask for the
 not in the data; retail `PREY.exe` 1.4 loads them as arrow 0, hand 1 and menu
 2, as Doom 3 does.
 
+Each event a GUI's desktop handles picks the cursor for its background by the
+kind of GUI: the menu cursor on a menu GUI (`menugui 1`) and the arrow on any
+other, an in-world screen included (`PREY.exe` 1.4 at `0x577DEA`). A window
+under the pointer then sets its own (`RouteMouseCoords`): the hand for a
+window with an `onAction` or `onActionRelease` script, which can also take
+focus (`SetupFromState`, `0x566F26`), and otherwise the cursor its `cursor`
+key names, the arrow by default. The session sends the open menu an empty
+event every frame (`idSessionLocal::GuiFrameEvents`, `0x4652A0`), so a menu
+is back on the menu cursor before each frame is drawn and never shows the hand.
+
 All three are 32-texel art. Retail draws the pointer's box at 16 units of the
 640x480 canvas on a menu GUI (`menugui 1`) and at 32 on a world GUI, half
 Doom 3's 32 and 64 (`idUserInterfaceLocal::DrawCursor` in `PREY.exe` 1.4). The
 hotspot is the box's top-left corner. With aspect correction the box stays
 square and scales with the canvas height, as the menu does.
 
-The retained menus and the console draw the arrow from vector art instead of
-the bitmap (`src/ui/retained/PointerArt.cpp`). It keeps the stock
+The retained menus draw the menu cursor as the stock menus do
+(`UI_DrawStockMenuCursor`): `guicursor_menu` in a 32-texel box at 16 units of
+the 480-unit menu, which is 0.75 dp a texel of the 720-dp canvas, its top-left
+corner on the pointer, over text fields too.
+
+The console draws the arrow from vector art instead of the bitmap
+(`src/ui/retained/PointerArt.cpp`). It keeps the stock
 arrowhead's shape: a vertical left edge, a 45-degree right edge to a blunt
 corner, a shallow return to the notch and a 45-degree edge down to a rounded
 foot, with no tail. Its bevel rises to a peak low on the body and is lit from

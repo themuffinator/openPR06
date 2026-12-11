@@ -76,10 +76,22 @@ standing at the target. Retail gives both views one clip plane:
 | Mirror | The mirror's own plane, facing the viewer | `sub_4f0b30`, as in Doom 3 |
 | Direct portal | Through the remote camera's origin, normal along its `viewaxis[0]` | `sub_4f05d0` |
 
+The remote camera of a direct portal is the target portal's origin. Retail
+takes it from `idEntity::GetRenderView`, the target's physics origin:
+`hhPortal` overrides no `GetRenderView` in either retail game module (the Mac
+build's symbols, and the Windows `gamex86.dll`, whose `hhPortal` vtable keeps
+`idEntity`'s entry). openPR06 used to move the eye forward by the portal's
+back bound, 4 units for every box portal, which moved the clip plane with it.
+Anything up to 4 units in front of an exit was clipped, and a surface exactly
+4 units in front lay on the near plane, drawn or not from frame to frame. The
+Thin Thing in `game/salvage` carries its portal through a 12-unit slot whose
+wall is 4 units in front of it, and that wall flickered in and out while the
+portal crossed.
+
 Doom 3 clipped only its depth fill, with an alpha-tested texgen that no
 programmable pass honours. `R_SetupObliqueNearPlane` (`tr_main.cpp`) makes the
 plane the projection's near plane instead (an oblique frustum, after Lengyel).
-That clips every pass of both backends with no shader change. Three things
+That clips every pass of both backends with no shader change. Four things
 follow from it:
 
 - **Depth is no longer a function of eye z alone.** `viewDef->obliqueNearPlane`
@@ -91,6 +103,17 @@ follow from it:
 - **A camera on the visible side keeps the ordinary projection.** Retail's gate
   admits a viewer up to 16 units behind a portal, which puts its camera in
   front of the exit plane.
+- **Material stages draw with depth clamp.** Retail binds the notch only in
+  `RB_STD_FillDepthBuffer`; `RB_STD_DrawShaderPasses` binds nothing to that
+  unit, so ambient, decal, particle and translucent stages were never clipped
+  (the 1.4 Mac build). Under the oblique plane a particle on it was cut into
+  hard-edged pieces: the energy cores in the Thin Thing's slot in `game/salvage`
+  showed as torn shards in the office portal. `RB_STD_DrawShaderPasses` enables
+  `GL_DEPTH_CLAMP`, and Vulkan's `VK_Exec_DrawAmbientStages` picks pipelines
+  with `depthClampEnable` (a bit of `vkPipelineTarget_t`). What lies on the
+  camera side of the plane then gets the nearest depth instead of being cut,
+  and draws over the view as it did in retail. An opaque stage tests `EQUAL`
+  against a depth fill that stayed clipped, so it still draws nothing there.
 
 `r_skipSubviewClip 1` (cheat) draws both views unclipped, for comparisons.
 Unclipped, the glow portal in `game/shuttlea` showed a body standing behind its
@@ -191,6 +214,7 @@ and SSAO paths are where the two backends differ. Use `noclip` and
 | Mirror swap and fade | `game/feedingtowera` | Let the slab ride play from the start (player bound, about 60 s at `com_maxfps 60`). `MirrorFlash` swaps the direct mirror for the fading render-map mirror and reveals the hunters behind it. Watch `com_speeds 1` for a long frame |
 | Portal clip plane | `game/shuttlea` | The glow portal above, from 60 to 500 units back and at 25 and 45 degrees. Compare with `r_skipSubviewClip 1`: unclipped, a body behind the exit draws across the view |
 | Portal seen from the side | `game/feedingtowerb` | `setviewpos 1431.6 -10606.5 76.3 -120.7` (50 degrees off `mainroom_boxportal`) and, with `noclip`, `setviewpos 720.2 188.2 783 -135` (45 degrees off `object_glowportal_2`). Both show the far room, not black |
+| Portal crossing a wall slot | `game/salvage` | In the Thin Thing office, `setviewpos 506 -3235 132 0`, then `trigger thinThingRelay`. Capture every second frame at `com_maxfps 100` with `com_hiddenWindowCap 0`: the slot wall stays in the portal while the portal crosses it. Back-to-back `screenshot` commands with `wait 1` can repeat an earlier portal image for a run of frames; leave at least one frame between them |
 | Game portal PVS link | `game/feedingtowerb` | `setviewpos 10844 -5184 3412 0` on the mini asteroid, then `script "map_feedingtowerb::HugeHunterRun();"`. The giant hunter walks into the sky view, uses the console and opens a portal |
 
 Do not launch these runs with `s_noSound 1`. Several map scripts wait on a

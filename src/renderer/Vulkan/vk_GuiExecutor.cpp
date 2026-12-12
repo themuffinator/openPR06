@@ -18361,10 +18361,14 @@ depth of the view's surfaces that `accept` keeps, exactly as its prepass
 would (alpha tests, polygon offsets, depth hacks). The caller has made a
 target current whose framebuffer matches the view's; the portal-sky mask uses
 this to learn the main view's world depth before the backdrop is drawn
-(vk_PostProcess.cpp). Returns false when nothing could be recorded.
+(vk_PostProcess.cpp). With writeColor the fill also writes the prepass's
+colour, black with subview surfaces modulating, as RB_STD_FillDepthBuffer
+does in a glow view (VK_Exec_DrawGlowOverlay). Returns false when nothing
+could be recorded.
 ====================
 */
-bool VK_Exec_DrawWorldDepth( const viewDef_t *viewDef, bool ( *accept )( const drawSurf_t *surf ) ) {
+bool VK_Exec_DrawWorldDepth( const viewDef_t *viewDef, bool ( *accept )( const drawSurf_t *surf ),
+		bool writeColor ) {
 	if ( viewDef == NULL || accept == NULL || !VK_Exec_MainRenderingScopeOpen()
 			|| vkExec.activeDepthAttachmentView == VK_NULL_HANDLE ) {
 		return false;
@@ -18425,7 +18429,7 @@ bool VK_Exec_DrawWorldDepth( const viewDef_t *viewDef, bool ( *accept )( const d
 	for ( int i = 0; i < viewDef->numDrawSurfs; i++ ) {
 		const drawSurf_t *drawSurf = viewDef->drawSurfs[ i ];
 		if ( drawSurf != NULL && accept( drawSurf ) ) {
-			(void)VK_Exec_FillDepthSurface( cmd, slot, viewDef, drawSurf, fbHeight, fill, true );
+			(void)VK_Exec_FillDepthSurface( cmd, slot, viewDef, drawSurf, fbHeight, fill, !writeColor );
 		}
 	}
 	vkExec.alphaToCoverageSurface = false;
@@ -18445,6 +18449,14 @@ draw through the ordinary ambient-stage path against the view's own depth
 (OpenGL refills that depth first; the scene's is the same fill), and
 VK_PostProcess_FinishGlow blurs and composites.
 
+Retail renders every view's glow into one image before it draws any view,
+subviews first, so the view's subviews draw their glow stages first, as
+RB_STD_DrawGlowView does: the skybox, then the direct portals and mirrors,
+each inside its own scissor with its depth filled with colour. The view's
+depth is then filled again with its colour, which paints every surface black
+except the subview surfaces that show them. That fill leaves the depth the
+view's own stages test against.
+
 A view drawing into more than one colour attachment (the HDR preview's
 radiance target) is left alone: the glow-only stages would land in the
 extra attachments too, which the composite does not restore.
@@ -18462,24 +18474,35 @@ static bool VK_Exec_MaterialHasGlowStage( const idMaterial *material ) {
 	return false;
 }
 
-static bool VK_Exec_DrawGlowOverlay( const viewDef_t *viewDef, const VkViewport &sceneViewport ) {
-	if ( !VK_PostProcess_GlowRequested( viewDef ) || vkExec.activePipelineTarget.colorCount != 1 ) {
-		return false;
+static bool VK_Exec_ViewHasGlowStages( const viewDef_t *viewDef ) {
+	for ( int i = 0; viewDef->drawSurfs != NULL && i < viewDef->numDrawSurfs; i++ ) {
+		if ( viewDef->drawSurfs[ i ] != NULL && VK_Exec_MaterialHasGlowStage( viewDef->drawSurfs[ i ]->material ) ) {
+			return true;
+		}
 	}
-	drawSurf_t **drawSurfs = viewDef->drawSurfs;
-	const int numDrawSurfs = viewDef->numDrawSurfs;
-	bool anyGlow = false;
-	for ( int i = 0; i < numDrawSurfs && !anyGlow; i++ ) {
-		anyGlow = drawSurfs[ i ] != NULL && VK_Exec_MaterialHasGlowStage( drawSurfs[ i ]->material );
-	}
-	if ( !anyGlow || !VK_PostProcess_BeginGlow( viewDef ) ) {
-		return false;
-	}
+	return false;
+}
 
+// The skybox portal view drawn under the view, if it belongs to this view
+// (RB_GlowSkyboxSubview, draw_common.cpp).
+static const viewDef_t *VK_Exec_GlowSkyboxSubview( const viewDef_t *viewDef ) {
+	const viewDef_t *sky = viewDef->skyboxSubview;
+	if ( sky == NULL || sky->superView != viewDef || sky->drawSurfs == NULL || sky->numDrawSurfs <= 0 ) {
+		return NULL;
+	}
+	return sky;
+}
+
+static bool VK_Exec_GlowFillAll( const drawSurf_t *surf ) {
+	return surf != NULL;
+}
+
+// Draws the glow stages of viewDef's surfaces against the current depth.
+// ownerView is the view the frontend built the surfaces for.
+static void VK_Exec_DrawGlowStages( const viewDef_t *viewDef, const viewDef_t *ownerView, VkViewport viewport ) {
 	VkCommandBuffer cmd = vkExec.cmd;
 	const int slot = vkExec.frameSlot;
 	const int fbHeight = VK_Exec_ActiveFramebufferHeight();
-	VkViewport viewport = sceneViewport;
 	viewport.maxDepth = 1.0f;
 	vkCmdSetViewport( cmd, 0, 1, &viewport );
 	vkCmdSetStencilTestEnable( cmd, VK_FALSE );
@@ -18488,8 +18511,8 @@ static bool VK_Exec_DrawGlowOverlay( const viewDef_t *viewDef, const VkViewport 
 	float mvp[ 16 ];
 
 	vkExec.glowViewOnly = true;
-	for ( int surfNum = 0; surfNum < numDrawSurfs; surfNum++ ) {
-		const drawSurf_t *drawSurf = drawSurfs[ surfNum ];
+	for ( int surfNum = 0; surfNum < viewDef->numDrawSurfs; surfNum++ ) {
+		const drawSurf_t *drawSurf = viewDef->drawSurfs[ surfNum ];
 		if ( drawSurf == NULL || drawSurf->space == NULL ) {
 			continue;
 		}
@@ -18497,7 +18520,7 @@ static bool VK_Exec_DrawGlowOverlay( const viewDef_t *viewDef, const VkViewport 
 		if ( !VK_Exec_MaterialHasGlowStage( shader ) || shader->IsPortalSky() ) {
 			continue;
 		}
-		if ( R_ClassicGuiDomain_IsLegacyInWorldDrawOwned( viewDef,
+		if ( R_ClassicGuiDomain_IsLegacyInWorldDrawOwned( ownerView,
 				CLASSIC_GUI_DOMAIN_BACKEND_VULKAN, drawSurf ) ) {
 			continue;
 		}
@@ -18543,6 +18566,85 @@ static bool VK_Exec_DrawGlowOverlay( const viewDef_t *viewDef, const VkViewport 
 		}
 	}
 	vkExec.glowViewOnly = false;
+}
+
+// The index'th direct portal or mirror view drawn over the view, if it belongs
+// to this view and draws into its viewport (RB_GlowDirectSubview).
+static const viewDef_t *VK_Exec_GlowDirectSubview( const viewDef_t *viewDef, int index ) {
+	const viewDef_t *sub = viewDef->directSubviews[ index ];
+	if ( sub == NULL || sub->superView != viewDef || sub->drawSurfs == NULL || sub->numDrawSurfs <= 0
+			|| !sub->viewport.Equals( viewDef->viewport ) ) {
+		return NULL;
+	}
+	return sub;
+}
+
+// Subview levels the glow follows: a sky seen through a portal is two.
+static const int VK_GLOW_SUBVIEW_DEPTH = 4;
+
+// The view's skybox subview, then its direct subviews: child 0 is the sky.
+static const viewDef_t *VK_Exec_GlowChildView( const viewDef_t *viewDef, int child ) {
+	return child == 0 ? VK_Exec_GlowSkyboxSubview( viewDef ) : VK_Exec_GlowDirectSubview( viewDef, child - 1 );
+}
+
+// Whether a subview drawn under the view in its glow has glow stages.
+static bool VK_Exec_GlowSubviewsHaveGlowStages( const viewDef_t *viewDef, int depth ) {
+	if ( depth >= VK_GLOW_SUBVIEW_DEPTH ) {
+		return false;
+	}
+	for ( int child = 0; child <= viewDef->numDirectSubviews; child++ ) {
+		const viewDef_t *sub = VK_Exec_GlowChildView( viewDef, child );
+		if ( sub != NULL && ( VK_Exec_ViewHasGlowStages( sub ) || VK_Exec_GlowSubviewsHaveGlowStages( sub, depth + 1 ) ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// Draws the glow of the view's subviews, each inside its own scissor, deepest
+// first (RB_GlowDrawSubviews): a subview's depth fill paints its own surfaces
+// black and keeps the colour behind its subview surfaces, then its glow
+// stages draw.
+static void VK_Exec_DrawGlowSubviews( const viewDef_t *viewDef, const viewDef_t *outerView,
+		const idScreenRect &scissor, const VkViewport &sceneViewport, int depth ) {
+	if ( depth >= VK_GLOW_SUBVIEW_DEPTH ) {
+		return;
+	}
+	for ( int child = 0; child <= viewDef->numDirectSubviews; child++ ) {
+		const viewDef_t *sub = VK_Exec_GlowChildView( viewDef, child );
+		if ( sub == NULL ) {
+			continue;
+		}
+		idScreenRect subScissor = sub->scissor;
+		subScissor.Intersect( scissor );
+		if ( subScissor.IsEmpty() ) {
+			continue;
+		}
+		VK_Exec_DrawGlowSubviews( sub, outerView, subScissor, sceneViewport, depth + 1 );
+		viewDef_t subGlowView = *sub;
+		subGlowView.viewport = outerView->viewport;
+		subGlowView.scissor = subScissor;
+		if ( VK_Exec_DrawWorldDepth( &subGlowView, VK_Exec_GlowFillAll, true ) ) {
+			VK_Exec_DrawGlowStages( &subGlowView, sub, sceneViewport );
+		}
+	}
+}
+
+static bool VK_Exec_DrawGlowOverlay( const viewDef_t *viewDef, const VkViewport &sceneViewport ) {
+	if ( !VK_PostProcess_GlowRequested( viewDef ) || vkExec.activePipelineTarget.colorCount != 1 ) {
+		return false;
+	}
+	const bool subviewGlow = VK_Exec_GlowSubviewsHaveGlowStages( viewDef, 0 );
+	if ( ( !subviewGlow && !VK_Exec_ViewHasGlowStages( viewDef ) ) || !VK_PostProcess_BeginGlow( viewDef ) ) {
+		return false;
+	}
+
+	if ( subviewGlow ) {
+		VK_Exec_DrawGlowSubviews( viewDef, viewDef, viewDef->scissor, sceneViewport, 0 );
+		// the view's own fill, with colour: black but for its subview surfaces
+		(void)VK_Exec_DrawWorldDepth( viewDef, VK_Exec_GlowFillAll, true );
+	}
+	VK_Exec_DrawGlowStages( viewDef, viewDef, sceneViewport );
 
 	VK_PostProcess_FinishGlow( viewDef );
 	return true;

@@ -200,11 +200,41 @@ the map (`game/feedingtowera`) or a cinematic that never ends
 
 All seven cases matched between OpenGL and Vulkan on 11 November 2026. The last three were added on 21 November 2026 with the clip plane and game portals. On 22 November 2026 the mirror, the self-facing portal and the glow portal matched again with the alpha-notch clip removed; before that, OpenGL drew neither Tommy nor alpha-tested decals in them. The side-on portal case was added on 28 November 2026 and checked on both backends.
 
+## Glow through subviews
+
+Retail renders the glow of every view into one image before it draws any
+view, subviews first: the skybox, then the direct portals and mirrors
+(`R_RenderView` and `RB_ExecuteBackEndCommands` in the 1.4 Mac build). Its
+`RB_BeginDrawingView` clears only depth and stencil, and its depth fill paints
+a view's surfaces black but modulates under the view's subview surfaces. So a
+subview's glow shows through the surface that shows it.
+
+The frontend records each view's sky and up to eight direct subviews
+(`skyboxSubview`, `directSubviews`). `RB_STD_DrawGlowView` and
+`VK_Exec_DrawGlowOverlay` draw their glow stages first, deepest first, each
+under its own depth fill, then the view's own fill and stages. Retail renders
+each subview's glow over the whole view, so one portal's glow could show
+behind another's surface; here each subview draws inside its own scissor.
+Until 10 December 2026 only the sky's glow was drawn: the lights seen through
+the Thin Thing's portal in `game/salvage` had no bloom.
+
 ## Known gaps
 
-- Glow stages differ between OpenGL and Vulkan (portal rings, lamps, Talon).
-  OpenGL's glow overlay follows retail since 20 November 2026 (a 256x256
-  image, taps weighted alpha squared, and the portal sky's glow stages
-  included; `levelshot-capture.md`); Vulkan's still blurs at full size.
-- With `r_skipPostProcess 1`, a sky drawn as the main view (camera inside the sky
-  scene) is brighter on OpenGL than on Vulkan for the same reason.
+None known. The glow stages used to differ between OpenGL and Vulkan: Vulkan
+blurred its glow at full size and drew no glow for the view's skybox subview.
+Since 10 December 2026 Vulkan reduces and blurs the glow at 256x256 and, like
+OpenGL's `RB_STD_DrawGlowView`, draws the sky's glow stages under the view's
+own depth fill (`VK_Exec_DrawGlowOverlay`). With the glow on, these now match
+between the backends:
+
+- the glow portal's ring;
+- a sky seen through skybox portals (`game/lotab`, `noclip`,
+  `setviewpos 552 -912 -500 90`), where about a tenth of the view was darker
+  on Vulkan; now under 0.1% of pixels differ, also with `r_skipPostProcess 1`;
+- a sky drawn as the main view (`lotab`, `noclip`,
+  `setviewpos -6096 -2920 668 90`), also with `r_skipPostProcess 1`;
+- the spirit cave fire in `game/lotaa`, whose view also shows the sky.
+
+Lamps and Talon were not checked again. `r_skipGlowOverlay` is archived, so a
+capture made after a run that set it keeps the glow off: set it to 0 in the
+capture's own commands.

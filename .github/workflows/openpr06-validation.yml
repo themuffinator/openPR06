@@ -118,6 +118,49 @@ jobs:
             echo "::endgroup::"
           done
 
+  # Every tools/tests script, as tools/validation/run_test_suite.py runs it on a
+  # workstation: the groups tools/tests/suite_status.json lists are skipped, and
+  # only a failure outside that list fails the job. The jobs above run a few
+  # named contracts; this is what catches a change that breaks any other source
+  # contract or harness. The C++ harnesses build with the runner's clang++/g++;
+  # the JDK and the Python modules are the suite's listed prerequisites, so the
+  # Android harnesses and reference decoders run instead of being skipped.
+  test-suite:
+    name: Full Test Suite
+    needs: scaffold-contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout openPR06
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+
+      - name: Setup Java for the Android harnesses
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install the suite's Python prerequisites
+        shell: bash
+        run: python -m pip install numpy imageio-ffmpeg texture2ddecoder
+
+      - name: Run the full test suite
+        shell: bash
+        run: python tools/validation/run_test_suite.py --jobs "$(nproc)"
+
+      - name: Upload test-suite logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-suite-logs
+          path: .tmp/test-suite/
+          retention-days: 7
+
   unified-gamelib:
     name: Unified GameLib (${{ matrix.platform }})
     needs: scaffold-contracts
@@ -210,10 +253,11 @@ jobs:
       # The engine links system GL and builds SDL3 from its wrap, which needs the
       # X11, Wayland and audio development headers. Same list as upstream
       # openQ4's Linux x64 validation lane, without its Wayland smoke compositor.
+      # meson-tests runs the same script through the anchor.
       - name: Install Linux native dependencies
         if: runner.os == 'Linux'
         shell: bash
-        run: |
+        run: &linux-native-dependencies |
           set -euo pipefail
           for attempt in 1 2 3; do
             if sudo apt-get update && sudo apt-get install -y \
@@ -394,3 +438,56 @@ jobs:
             --skip-build \
             --install \
             --skip-python-tests
+
+  # meson test with -Dbuild_native_tests=true: the native C++ unit tests, and
+  # the generator checks that rebuild the retained UI documents, their textures
+  # and the menu scene from their construction and compare them with the
+  # committed files (openpr06-retained-screens, openpr06-weapon-wheel,
+  # openpr06-retained-initialization and the rest import each other's helpers).
+  # Linux x64 only, in its own job so the payload lanes above keep their pace.
+  meson-tests:
+    name: Meson Unit Tests (Linux x64)
+    needs: scaffold-contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout openPR06
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+
+      # Meson and Ninja build; numpy, Pillow and SciPy are the menu scene
+      # generator's (tools/assets/generate_menu_scene.py).
+      - name: Install Meson, Ninja and the generators' Python modules
+        shell: bash
+        run: python -m pip install meson ninja numpy pillow scipy
+
+      # The Unified GameLib lanes' package list.
+      - name: Install the Linux build dependencies
+        shell: bash
+        run: *linux-native-dependencies
+
+      - name: Configure and build with the native tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tools/build/meson_setup.sh setup --wipe builddir . --backend ninja --buildtype debug --wrap-mode=forcefallback -Dbuild_engine=true -Dbuild_games=true -Dbuild_renderer_gl=true -Dbuild_renderer_vk=true -Dbuild_native_tests=true
+          bash tools/build/meson_setup.sh compile -C builddir
+
+      - name: Run meson test
+        shell: bash
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+        run: meson test -C builddir --no-rebuild --print-errorlogs --num-processes "$(nproc)"
+
+      - name: Upload Meson test logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: meson-test-logs
+          path: builddir/meson-logs/
+          retention-days: 7

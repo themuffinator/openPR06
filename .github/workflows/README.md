@@ -10,10 +10,11 @@ jobs follow openQ4's push-verification lanes: the ARM64 ones build natively on t
 release's `windows-11-arm` and `ubuntu-24.04-arm` runners, and the macOS ones validate the staged binaries as the release
 lanes do. It also checks the game source inventory and content pack
 table, the `basepr/` runtime layout, the high-risk rebase source contracts, and
-openPR06 desktop/icon payloads. Two Linux x64 jobs run beside the build lanes:
-**Full Test Suite** runs every `tools/tests` script through
-`tools/validation/run_test_suite.py` (the groups in `tools/tests/suite_status.json`
-are skipped; any other failure fails the push or pull request), and **Meson Unit
+openPR06 desktop/icon payloads. Linux x64 test jobs run beside the build lanes:
+**Full Test Suite (1/2)** and **(2/2)** share every `tools/tests` script through
+`tools/validation/run_test_suite.py --shard` (the groups in
+`tools/tests/suite_status.json` are skipped; any other failure, or a committed
+file the suite changed, fails the push or pull request), and **Meson Unit
 Tests** builds with `-Dbuild_native_tests=true` and runs `meson test`, the native
 unit tests and the generator checks for the retained UI, its textures and the menu
 scene, skipping Meson's `known-failure` suite (tests that already fail on main).

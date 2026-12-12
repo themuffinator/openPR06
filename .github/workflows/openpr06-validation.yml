@@ -125,11 +125,17 @@ jobs:
   # contract or harness. The C++ harnesses build with the runner's clang++/g++;
   # the JDK and the Python modules are the suite's listed prerequisites, so the
   # Android harnesses and reference decoders run instead of being skipped.
+  # The suite is close to two hours of script time, so two jobs share it
+  # (--shard), each finishing in about the time the payload lanes take.
   test-suite:
-    name: Full Test Suite
+    name: Full Test Suite (${{ matrix.shard }}/2)
     needs: scaffold-contracts
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - name: Checkout openPR06
         uses: actions/checkout@v6
@@ -153,7 +159,7 @@ jobs:
 
       - name: Run the full test suite
         shell: bash
-        run: python tools/validation/run_test_suite.py --jobs "$(nproc)"
+        run: python tools/validation/run_test_suite.py --jobs "$(nproc)" --shard "${{ matrix.shard }}/2"
 
       # Some scripts regenerate a committed file (update_core_fixtures.py
       # rewrites its fixture header); a difference means the file is stale.
@@ -165,7 +171,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: test-suite-logs
+          name: test-suite-logs-${{ matrix.shard }}
           path: .tmp/test-suite/
           retention-days: 7
 

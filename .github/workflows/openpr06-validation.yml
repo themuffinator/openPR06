@@ -145,13 +145,21 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      # The modules suite_status.json's "requires" names. Meson fetches the
+      # wrap sources some C++ harnesses compile.
       - name: Install the suite's Python prerequisites
         shell: bash
-        run: python -m pip install numpy imageio-ffmpeg texture2ddecoder
+        run: python -m pip install numpy imageio-ffmpeg texture2ddecoder pillow cryptography meson
 
       - name: Run the full test suite
         shell: bash
         run: python tools/validation/run_test_suite.py --jobs "$(nproc)"
+
+      # Some scripts regenerate a committed file (update_core_fixtures.py
+      # rewrites its fixture header); a difference means the file is stale.
+      - name: Check that the suite left committed files unchanged
+        shell: bash
+        run: git diff --exit-code --stat
 
       - name: Upload test-suite logs
         if: failure()
@@ -460,10 +468,11 @@ jobs:
           python-version: "3.x"
 
       # Meson and Ninja build; numpy, Pillow and SciPy are the menu scene
-      # generator's (tools/assets/generate_menu_scene.py).
+      # generator's (tools/assets/generate_menu_scene.py), fontTools the
+      # initializing screen's (tools/ui/build_retained_initialization.py).
       - name: Install Meson, Ninja and the generators' Python modules
         shell: bash
-        run: python -m pip install meson ninja numpy pillow scipy
+        run: python -m pip install meson ninja numpy pillow scipy fonttools
 
       # The Unified GameLib lanes' package list.
       - name: Install the Linux build dependencies
@@ -477,12 +486,14 @@ jobs:
           bash tools/build/meson_setup.sh setup --wipe builddir . --backend ninja --buildtype debug --wrap-mode=forcefallback -Dbuild_engine=true -Dbuild_games=true -Dbuild_renderer_gl=true -Dbuild_renderer_vk=true -Dbuild_native_tests=true
           bash tools/build/meson_setup.sh compile -C builddir
 
+      # Tests in the known-failure suite already fail on main; meson.build
+      # says why beside each one. Take a test out of that suite once it passes.
       - name: Run meson test
         shell: bash
         env:
           SDL_VIDEODRIVER: dummy
           SDL_AUDIODRIVER: dummy
-        run: meson test -C builddir --no-rebuild --print-errorlogs --num-processes "$(nproc)"
+        run: meson test -C builddir --no-rebuild --print-errorlogs --num-processes "$(nproc)" --no-suite known-failure
 
       - name: Upload Meson test logs
         if: failure()

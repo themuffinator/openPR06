@@ -1750,7 +1750,10 @@ R, in `content/basepr/pak1/models/menu/scene/`:
 Atlas's scene: its numbers and its seeded generator are ported, and the
 measured tables of the painting's gaps and green patches are read from the
 atlas page itself, so the two cannot drift apart. `--check` reports a stale
-output (Meson test `openpr06-menu-scene`). The Sphere's textures are raster
+output (Meson test `openpr06-menu-scene`). numpy's maths takes different
+paths on different CPUs, so an output that differs from the build only by
+one unit in a number's last printed digit, or one step in a texel, counts as
+up to date, and a regeneration leaves it as it is. The Sphere's textures are raster
 art the script paints from fixed seeds; Earth's map and the sun are the
 game's own, read from the installed game at run time. Nothing from the retail
 archives is written to the repository.

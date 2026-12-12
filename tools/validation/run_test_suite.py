@@ -147,6 +147,9 @@ def main() -> int:
         print(f"{'skip':<16} {0.0:7.1f}s  {name}  needs {', '.join(missing)}", flush=True)
 
     args.log_dir.mkdir(parents=True, exist_ok=True)
+    # Many scripts make their scratch directories under .tmp/ and expect it to
+    # exist, as it does in a working checkout; a fresh clone has none.
+    (ROOT / ".tmp").mkdir(exist_ok=True)
     env = dict(os.environ)
     # Nothing in the suite should open a window or an audio device.
     env.setdefault("SDL_VIDEODRIVER", "dummy")

@@ -962,6 +962,36 @@ def build():
 # Outputs earlier versions wrote that this one does not.
 RETIRED = [PAK1 / TEXTURE_DIR / name for name in ("shell_light.tga", "ice.tga", "earth.tga", "clouds.tga", "surface.tga")]
 
+# A decimal number as the text outputs print them.
+NUMBER = re.compile(rb"-?\d+\.\d+")
+
+
+def up_to_date(path, built):
+    """Whether the file at `path` already holds `built`. numpy's
+    transcendental functions and BLAS kernels take different paths on
+    different CPUs (AVX2 or AVX-512), so a value that falls on a rounding edge
+    can print one unit apart in its last digit, or round to the next step in a
+    texel. A file is up to date when it differs from the build only that way:
+    the same text with each number within one unit of its last printed digit,
+    or the same image with each byte within one step."""
+    if not path.exists():
+        return False
+    old = path.read_bytes()
+    if old == built:
+        return True
+    if path.suffix == ".tga":
+        if len(old) != len(built) or old[:18] != built[:18]:
+            return False
+        delta = np.abs(np.frombuffer(old, np.uint8).astype(np.int16) - np.frombuffer(built, np.uint8).astype(np.int16))
+        return int(delta.max()) <= 1
+    if NUMBER.sub(b"#", old) != NUMBER.sub(b"#", built):
+        return False
+    for a, b in zip(NUMBER.findall(old), NUMBER.findall(built)):
+        places = len(a) - a.index(b".") - 1
+        if places != len(b) - b.index(b".") - 1 or abs(float(a) - float(b)) > 1.5 * 10.0 ** -places:
+            return False
+    return True
+
 
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -969,7 +999,7 @@ def main(argv):
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args(argv)
     files, report = build()
-    stale = [path for path in files if not path.exists() or path.read_bytes() != files[path]]
+    stale = [path for path in files if not up_to_date(path, files[path])]
     retired = [path for path in RETIRED if path.exists()]
     if args.verbose:
         print("\n".join(report))

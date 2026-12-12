@@ -15,6 +15,7 @@ Run from anywhere:
     python tools/validation/run_test_suite.py
     python tools/validation/run_test_suite.py --jobs 6 --include deferred-release-lane
     python tools/validation/run_test_suite.py docs_link_integrity source_charset_integrity
+    python tools/validation/run_test_suite.py --shard 1/2   # and --shard 2/2 elsewhere, as CI does
 
 On Windows, run it from a Visual Studio developer environment
 (tools/build/openpr06_devcmd.cmd) so the C++ harness tests find a compiler.
@@ -130,7 +131,17 @@ def main() -> int:
     parser.add_argument("--include", action="append", default=[], choices=known_groups,
                         help="also run a listed group; its results are reported but never fail the run")
     parser.add_argument("--log-dir", type=Path, default=ROOT / ".tmp" / "test-suite")
+    parser.add_argument("--shard", metavar="K/N",
+                        help="run only every N-th script of the selection, starting with the K-th, so N runs share the suite")
     args = parser.parse_args()
+    shard = None
+    if args.shard:
+        try:
+            shard = tuple(int(part) for part in args.shard.split("/"))
+        except ValueError:
+            shard = ()
+        if len(shard) != 2 or not 1 <= shard[0] <= shard[1]:
+            parser.error(f"--shard takes K/N with 1 <= K <= N, not {args.shard!r}")
 
     all_names = sorted(path.stem for path in TESTS.glob("*.py"))
     if args.names:
@@ -141,12 +152,17 @@ def main() -> int:
     else:
         selected = [name for name in all_names if groups.get(name) is None or groups[name] in args.include]
     skipped = [] if args.names else [name for name in all_names if name not in selected]
+    if shard:
+        selected = selected[shard[0] - 1::shard[1]]
     unmet = {name: missing for name in selected if (missing := missing_prerequisites(requires.get(name, {})))}
     selected = [name for name in selected if name not in unmet]
     for name, missing in sorted(unmet.items()):
         print(f"{'skip':<16} {0.0:7.1f}s  {name}  needs {', '.join(missing)}", flush=True)
 
     args.log_dir.mkdir(parents=True, exist_ok=True)
+    # Many scripts make their scratch directories under .tmp/ and expect it to
+    # exist, as it does in a working checkout; a fresh clone has none.
+    (ROOT / ".tmp").mkdir(exist_ok=True)
     env = dict(os.environ)
     # Nothing in the suite should open a window or an audio device.
     env.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -155,9 +171,10 @@ def main() -> int:
 
     results: list[tuple[str, str, float, str]] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        # The slow scripts start first, so none of them is left running alone at the end.
         futures = [
             pool.submit(run_script, name, max(args.timeout, timeouts.get(name, 0)), args.log_dir, env)
-            for name in selected
+            for name in sorted(selected, key=lambda name: -timeouts.get(name, 0))
         ]
         for future in concurrent.futures.as_completed(futures):
             name, status, seconds, error = future.result()
@@ -170,7 +187,8 @@ def main() -> int:
     now_passing = sorted(r[0] for r in results if r[1] == "pass" and r[0] in groups)
 
     print()
-    print(f"{len(results)} run, {len(results) - len(new_failures) - len(known_failures)} passed, "
+    print((f"Shard {shard[0]}/{shard[1]}: " if shard else "")
+          + f"{len(results)} run, {len(results) - len(new_failures) - len(known_failures)} passed, "
           f"{len(new_failures)} new failures, {len(known_failures)} known failures, {len(skipped)} listed scripts skipped"
           + (f" (groups: {', '.join(g for g in known_groups if g not in args.include)})" if skipped else "")
           + (f", {len(unmet)} skipped for missing prerequisites" if unmet else ""))

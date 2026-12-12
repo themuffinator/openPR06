@@ -39,13 +39,25 @@ import argparse
 import io
 import json
 import math
+import os
+import platform
 import re
 import sys
 from pathlib import Path
 
-import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
-from scipy.spatial import cKDTree
+# Earth's meshes test camera rays against its limb with dot products, and the
+# glow's ring at the limb is found by bisecting onto the graze test's edge
+# (LIMB_GRAZE), so its points sit within rounding of it. OpenBLAS picks its
+# dot-product kernels by CPU, and its AVX-512 ones sum in another order: on
+# AVX-512 hosts 94 of the glow's texture coordinates came out differently and
+# --check called backdrop.ase stale. Use the AVX2 kernels the committed outputs
+# were built with. This has to be set before numpy loads OpenBLAS.
+if platform.machine().lower() in ("x86_64", "amd64"):
+    os.environ.setdefault("OPENBLAS_CORETYPE", "Haswell")
+
+import numpy as np  # noqa: E402  (after the OpenBLAS kernel choice)
+from PIL import Image, ImageDraw, ImageFilter  # noqa: E402
+from scipy.spatial import cKDTree  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 ATLAS = ROOT / "docs/dev/prey-ui/atlas/prey-interface-atlas.html"

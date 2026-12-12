@@ -1750,7 +1750,10 @@ R, in `content/basepr/pak1/models/menu/scene/`:
 Atlas's scene: its numbers and its seeded generator are ported, and the
 measured tables of the painting's gaps and green patches are read from the
 atlas page itself, so the two cannot drift apart. `--check` reports a stale
-output (Meson test `openpr06-menu-scene`). The Sphere's textures are raster
+output (Meson test `openpr06-menu-scene`). On x86-64 the script has OpenBLAS
+use its AVX2 (`Haswell`) kernels: the glow's ring at the limb sits within
+rounding of the limb test, and the AVX-512 dot products round it the other
+way, so AVX-512 machines would otherwise build a different `backdrop.ase`. The Sphere's textures are raster
 art the script paints from fixed seeds; Earth's map and the sun are the
 game's own, read from the installed game at run time. Nothing from the retail
 archives is written to the repository.

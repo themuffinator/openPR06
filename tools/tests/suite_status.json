@@ -129,6 +129,7 @@
       },
       "bc7_reference": {
         "modules": [
+          "PIL",
           "texture2ddecoder"
         ]
       },
@@ -146,6 +147,21 @@
       "pbr_reference": {
         "modules": [
           "numpy"
+        ]
+      },
+      "ui_document_edit": {
+        "modules": [
+          "mesonbuild"
+        ]
+      },
+      "ui_settings_effect_journal": {
+        "modules": [
+          "mesonbuild"
+        ]
+      },
+      "update_core_fixtures": {
+        "modules": [
+          "cryptography"
         ]
       },
       "windows_text_store": {
